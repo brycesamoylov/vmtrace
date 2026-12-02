@@ -1,12 +1,30 @@
 #include <iostream>
 #include <string>
 #include <cstdlib>
+#include <vector>
 #include <unistd.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <sys/user.h>
 
 using namespace std;
+
+// first in first out replacement
+bool fifo(vector<unsigned long>& pages, unsigned long page, int n) {
+    // check if the page is already in memory
+    for (unsigned long p : pages) {
+        if (p == page)
+            return false;
+    }
+
+    // remove the oldest page if memory is full
+    if (pages.size() == n)
+        pages.erase(pages.begin());
+
+    // add the new page
+    pages.push_back(page);
+    return true;
+}
 
 int main(int argc, char* argv[]) {
     string policy = "fifo";
@@ -42,6 +60,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (policy != "fifo") {
+        cout << "Policy not implemented yet" << endl;
+        return 1;
+    }
+
     if (n <= 0) {
         cout << "Invalid page allocation" << endl;
         return 1;
@@ -67,8 +90,13 @@ int main(int argc, char* argv[]) {
         user_regs_struct regs;
         long pageSize = sysconf(_SC_PAGESIZE);
 
+        vector<unsigned long> pages;
+        unsigned long refs = 0;
+        unsigned long faults = 0;
+
         // wait for the child to stop
-        waitpid(ch_pid, &status, 0);
+        if (waitpid(ch_pid, &status, 0) == -1)
+            return 1;
 
         while (WIFSTOPPED(status)) {
             // get the cpu registers
@@ -79,7 +107,16 @@ int main(int argc, char* argv[]) {
             unsigned long address = regs.rip;
             unsigned long page = address / pageSize;
 
-            cout << hex << address << " Page: " << page << endl;
+            refs++;
+
+            // check for a page fault
+            if (fifo(pages, page, n))
+                faults++;
+
+            if (!quiet) {
+                cout << hex << address
+                     << " Page: " << page << endl;
+            }
 
             // move to the next instruction
             if (ptrace(PTRACE_SINGLESTEP, ch_pid, nullptr, nullptr) == -1)
@@ -88,6 +125,12 @@ int main(int argc, char* argv[]) {
             if (waitpid(ch_pid, &status, 0) == -1)
                 break;
         }
+
+        // print the results
+        cout << dec;
+        cout << "Page Allocation: " << n
+             << ", RefCount: " << refs
+             << ", Page Faults: " << faults << endl;
     }
 
     return 0;
