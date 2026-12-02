@@ -2,7 +2,7 @@
 #include <unistd.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
-#include <linux/ptrace.h>
+#include <sys/user.h>
 
 using namespace std;
 
@@ -11,48 +11,33 @@ int main() {
 
     if (ch_pid == 0) {
         // allow the parent to trace the child
-        ptrace((__ptrace_request) PTRACE_TRACEME,
-               0, nullptr, nullptr);
+        ptrace(PTRACE_TRACEME, 0, nullptr, nullptr);
 
-        raise(SIGSTOP);
-
-        // run ls -l
-        char *args[] = {(char *) "ls",
-                        (char *) "-l", nullptr};
+        // run the assembly program
+        char *args[] = {(char *) "./short-loop", nullptr};
         execvp(args[0], args);
         return 1;
     } else {
-        ptrace_syscall_info sc_info;
         int status;
+        user_regs_struct regs;
 
         // wait for the child to stop
         waitpid(ch_pid, &status, 0);
 
-        ptrace((__ptrace_request) PTRACE_SETOPTIONS,
-               ch_pid, nullptr, PTRACE_O_TRACESYSGOOD);
+        while (WIFSTOPPED(status)) {
+            // get the cpu registers
+            if (ptrace(PTRACE_GETREGS, ch_pid, nullptr, &regs) == -1)
+                break;
 
-        ptrace((__ptrace_request) PTRACE_SYSCALL,
-               ch_pid, nullptr, nullptr);
+            // print the instruction address
+            cout << hex << regs.rip << endl;
 
-        while (true) {
+            // move to the next instruction
+            if (ptrace(PTRACE_SINGLESTEP, ch_pid, nullptr, nullptr) == -1)
+                break;
+
             if (waitpid(ch_pid, &status, 0) == -1)
                 break;
-
-            if (WIFEXITED(status) || WIFSIGNALED(status))
-                break;
-
-            // get system call information
-            ptrace((__ptrace_request) PTRACE_GET_SYSCALL_INFO,
-                   ch_pid, sizeof(sc_info), &sc_info);
-
-            if (sc_info.op == PTRACE_SYSCALL_INFO_ENTRY) {
-                cout << "System call ID: "
-                     << sc_info.entry.nr << endl;
-            }
-
-            // continue to the next system call
-            ptrace((__ptrace_request) PTRACE_SYSCALL,
-                   ch_pid, nullptr, nullptr);
         }
     }
 
