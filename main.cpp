@@ -2,6 +2,7 @@
 #include <string>
 #include <cstdlib>
 #include <vector>
+#include <iomanip>
 #include <unistd.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
@@ -154,6 +155,11 @@ int main(int argc, char* argv[]) {
 
     pid_t ch_pid = fork();
 
+    if (ch_pid < 0) {
+        perror("fork");
+        return 1;
+    }
+
     if (ch_pid == 0) {
         // allow the parent to trace the child
         ptrace(PTRACE_TRACEME, 0, nullptr, nullptr);
@@ -174,6 +180,7 @@ int main(int argc, char* argv[]) {
 
         unsigned long refs = 0;
         unsigned long faults = 0;
+        unsigned long lastPage = 0;
 
         // wait for the child to stop
         if (waitpid(ch_pid, &status, 0) == -1)
@@ -187,6 +194,9 @@ int main(int argc, char* argv[]) {
             // calculate the virtual page number
             unsigned long address = regs.rip;
             unsigned long page = address / pageSize;
+
+            // check if the page has changed
+            bool changed = refs == 0 || page != lastPage;
 
             refs++;
 
@@ -205,10 +215,18 @@ int main(int argc, char* argv[]) {
             if (fault)
                 faults++;
 
-            if (!quiet) {
-                cout << hex << address
-                     << " Page: " << page << endl;
+            // display the memory reference
+            if (!quiet && (verbose || changed)) {
+                cout << dec << "[" << refs << "/" << faults
+                     << "] At: " << hex << address;
+
+                if (changed)
+                    cout << " Page: " << page;
+
+                cout << endl;
             }
+
+            lastPage = page;
 
             // move to the next instruction
             if (ptrace(PTRACE_SINGLESTEP, ch_pid, nullptr, nullptr) == -1)
@@ -218,11 +236,19 @@ int main(int argc, char* argv[]) {
                 break;
         }
 
+        // calculate the page fault percentage
+        double percent = 0;
+
+        if (refs > 0)
+            percent = 100.0 * faults / refs;
+
         // print the results
         cout << dec;
         cout << "Page Allocation: " << n
              << ", RefCount: " << refs
-             << ", Page Faults: " << faults << endl;
+             << ", Page Faults: " << faults
+             << " (" << fixed << setprecision(4)
+             << percent << "%)" << endl;
     }
 
     return 0;
