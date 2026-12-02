@@ -42,6 +42,72 @@ bool lru(vector<unsigned long>& pages, unsigned long page, int n) {
     return true;
 }
 
+// clock replacement
+bool clockPolicy(vector<unsigned long>& pages, vector<int>& bits,
+                 int& hand, unsigned long page, int n) {
+
+    // check if the page is already in memory
+    for (int i = 0; i < pages.size(); i++) {
+        if (pages[i] == page) {
+            bits[i] = 1;
+            return false;
+        }
+    }
+
+    // add the page if there is room
+    if (pages.size() < n) {
+        pages.push_back(page);
+        bits.push_back(1);
+        return true;
+    }
+
+    // give recently used pages a second chance
+    while (bits[hand] == 1) {
+        bits[hand] = 0;
+        hand = (hand + 1) % n;
+    }
+
+    // replace the page and move the hand
+    pages[hand] = page;
+    bits[hand] = 1;
+    hand = (hand + 1) % n;
+
+    return true;
+}
+
+// least frequently used replacement
+bool lfu(vector<unsigned long>& pages, vector<int>& counts,
+         unsigned long page, int n) {
+
+    // increase the count if the page already exists
+    for (int i = 0; i < pages.size(); i++) {
+        if (pages[i] == page) {
+            counts[i]++;
+            return false;
+        }
+    }
+
+    // find the least frequently used page
+    if (pages.size() == n) {
+        int smallest = 0;
+
+        for (int i = 1; i < counts.size(); i++) {
+            if (counts[i] < counts[smallest])
+                smallest = i;
+        }
+
+        // remove the page and its count
+        pages.erase(pages.begin() + smallest);
+        counts.erase(counts.begin() + smallest);
+    }
+
+    // add the new page with a count of one
+    pages.push_back(page);
+    counts.push_back(1);
+
+    return true;
+}
+
 int main(int argc, char* argv[]) {
     string policy = "fifo";
     int n = 10;
@@ -76,11 +142,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (policy != "fifo" && policy != "lru") {
-        cout << "Policy not implemented yet" << endl;
-        return 1;
-    }
-
     if (n <= 0) {
         cout << "Invalid page allocation" << endl;
         return 1;
@@ -107,6 +168,10 @@ int main(int argc, char* argv[]) {
         long pageSize = sysconf(_SC_PAGESIZE);
 
         vector<unsigned long> pages;
+        vector<int> bits;
+        vector<int> counts;
+        int hand = 0;
+
         unsigned long refs = 0;
         unsigned long faults = 0;
 
@@ -130,8 +195,12 @@ int main(int argc, char* argv[]) {
 
             if (policy == "fifo")
                 fault = fifo(pages, page, n);
-            else
+            else if (policy == "lru")
                 fault = lru(pages, page, n);
+            else if (policy == "clock")
+                fault = clockPolicy(pages, bits, hand, page, n);
+            else
+                fault = lfu(pages, counts, page, n);
 
             if (fault)
                 faults++;
