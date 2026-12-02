@@ -11,17 +11,33 @@ using namespace std;
 
 // first in first out replacement
 bool fifo(vector<unsigned long>& pages, unsigned long page, int n) {
-    // check if the page is already in memory
     for (unsigned long p : pages) {
         if (p == page)
             return false;
     }
 
-    // remove the oldest page if memory is full
     if (pages.size() == n)
         pages.erase(pages.begin());
 
-    // add the new page
+    pages.push_back(page);
+    return true;
+}
+
+// least recently used replacement
+bool lru(vector<unsigned long>& pages, unsigned long page, int n) {
+    // move an existing page to the end
+    for (int i = 0; i < pages.size(); i++) {
+        if (pages[i] == page) {
+            pages.erase(pages.begin() + i);
+            pages.push_back(page);
+            return false;
+        }
+    }
+
+    // remove the least recently used page
+    if (pages.size() == n)
+        pages.erase(pages.begin());
+
     pages.push_back(page);
     return true;
 }
@@ -60,7 +76,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (policy != "fifo") {
+    if (policy != "fifo" && policy != "lru") {
         cout << "Policy not implemented yet" << endl;
         return 1;
     }
@@ -109,8 +125,15 @@ int main(int argc, char* argv[]) {
 
             refs++;
 
-            // check for a page fault
-            if (fifo(pages, page, n))
+            // use the selected replacement policy
+            bool fault;
+
+            if (policy == "fifo")
+                fault = fifo(pages, page, n);
+            else
+                fault = lru(pages, page, n);
+
+            if (fault)
                 faults++;
 
             if (!quiet) {
